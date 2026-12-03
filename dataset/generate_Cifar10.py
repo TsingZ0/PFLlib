@@ -1,78 +1,71 @@
-import numpy as np
-import os
-import sys
+"""Generate the benchmark partitions from the dataset directory:
+
+python generate_Cifar10.py iid balance - --output-dir Cifar10_iid
+python generate_Cifar10.py noniid - dir --alpha 0.5 --output-dir Cifar10_dir05
+python generate_Cifar10.py noniid - dir --alpha 0.1 --output-dir Cifar10_dir01
+"""
+
+import argparse
+from pathlib import Path
 import random
+
+import numpy as np
 import torch
-import torchvision
-import torchvision.transforms as transforms
+from torchvision.datasets import CIFAR10
+
 from utils.dataset_utils import check, separate_data, split_data, save_file
 
 
-random.seed(1)
-np.random.seed(1)
-num_clients = 20
-dir_path = "Cifar10/"
-
-
-# Allocate data to users
-def generate_dataset(dir_path, num_clients, niid, balance, partition):
-    if not os.path.exists(dir_path):
-        os.makedirs(dir_path)
-        
-    # Setup directory for train/test data
-    config_path = dir_path + "config.json"
-    train_path = dir_path + "train/"
-    test_path = dir_path + "test/"
-
-    if check(config_path, train_path, test_path, num_clients, niid, balance, partition):
+def generate_dataset(dir_path, num_clients, niid, balance, partition, alpha=0.1, seed=42):
+    root = Path(dir_path)
+    config_path = root / "config.json"
+    train_path = str(root / "train") + "/"
+    test_path = str(root / "test") + "/"
+    if check(config_path, train_path, test_path, num_clients, niid, balance, partition,
+             alpha=alpha, seed=seed):
         return
-        
-    # Get Cifar10 data
-    transform = transforms.Compose(
-        [transforms.ToTensor(), transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))])
 
-    trainset = torchvision.datasets.CIFAR10(
-        root=dir_path+"rawdata", train=True, download=True, transform=transform)
-    testset = torchvision.datasets.CIFAR10(
-        root=dir_path+"rawdata", train=False, download=True, transform=transform)
-    trainloader = torch.utils.data.DataLoader(
-        trainset, batch_size=len(trainset.data), shuffle=False)
-    testloader = torch.utils.data.DataLoader(
-        testset, batch_size=len(testset.data), shuffle=False)
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
 
-    for _, train_data in enumerate(trainloader, 0):
-        trainset.data, trainset.targets = train_data
-    for _, test_data in enumerate(testloader, 0):
-        testset.data, testset.targets = test_data
+    cache = Path(__file__).resolve().parent / "Cifar10" / "rawdata"
+    train = CIFAR10(root=cache, train=True, download=True)
+    test = CIFAR10(root=cache, train=False, download=True)
+    images = np.concatenate([train.data, test.data]).transpose(0, 3, 1, 2)
+    labels = np.array(train.targets + test.targets)
+    num_classes = len(np.unique(labels))
 
-    dataset_image = []
-    dataset_label = []
+    # Split indices first to avoid keeping multiple float32 copies of all images.
+    order = np.arange(len(labels))
+    if not niid:
+        # Mix the original train/test order within each class before allocation.
+        np.random.shuffle(order)
+    indices, y, statistic = separate_data(
+        (order, labels[order]), num_clients, num_classes, niid, balance,
+        partition, class_per_client=2, alpha=alpha)
+    train_data, test_data = split_data(indices, y)
+    for client in train_data + test_data:
+        x = images[client["x"]].astype(np.float32)
+        x /= 255.0
+        x -= 0.5
+        x /= 0.5
+        client["x"] = x
 
-    dataset_image.extend(trainset.data.cpu().detach().numpy())
-    dataset_image.extend(testset.data.cpu().detach().numpy())
-    dataset_label.extend(trainset.targets.cpu().detach().numpy())
-    dataset_label.extend(testset.targets.cpu().detach().numpy())
-    dataset_image = np.array(dataset_image)
-    dataset_label = np.array(dataset_label)
-
-    num_classes = len(set(dataset_label))
-    print(f'Number of classes: {num_classes}')
-
-    # dataset = []
-    # for i in range(num_classes):
-    #     idx = dataset_label == i
-    #     dataset.append(dataset_image[idx])
-
-    X, y, statistic = separate_data((dataset_image, dataset_label), num_clients, num_classes,  
-                                    niid, balance, partition, class_per_client=2)
-    train_data, test_data = split_data(X, y)
-    save_file(config_path, train_path, test_path, train_data, test_data, num_clients, num_classes, 
-        statistic, niid, balance, partition)
+    save_file(config_path, train_path, test_path, train_data, test_data, num_clients,
+              num_classes, statistic, niid, balance, partition, alpha=alpha, seed=seed)
 
 
 if __name__ == "__main__":
-    niid = True if sys.argv[1] == "noniid" else False
-    balance = True if sys.argv[2] == "balance" else False
-    partition = sys.argv[3] if sys.argv[3] != "-" else None
-
-    generate_dataset(dir_path, num_clients, niid, balance, partition)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("distribution", choices=["iid", "noniid"])
+    parser.add_argument("balance", choices=["balance", "-"])
+    parser.add_argument("partition", choices=["pat", "dir", "exdir", "-"])
+    parser.add_argument("--alpha", type=float, default=0.1)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--num-clients", type=int, default=20)
+    parser.add_argument("--output-dir", type=Path, default=Path("Cifar10"))
+    args = parser.parse_args()
+    generate_dataset(args.output_dir, args.num_clients, args.distribution == "noniid",
+                     args.balance == "balance", None if args.partition == "-" else args.partition,
+                     args.alpha, args.seed)

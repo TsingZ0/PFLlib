@@ -12,17 +12,22 @@ train_ratio = 0.75 # merge original training set and test set, then split it man
 alpha = 0.1 # for Dirichlet distribution. 100 for exdir
 
 def check(config_path, train_path, test_path, num_clients, niid=False, 
-        balance=True, partition=None):
+        balance=True, partition=None, alpha=alpha, seed=None):
     # check existing dataset
     if os.path.exists(config_path):
         with open(config_path, 'r') as f:
             config = ujson.load(f)
-        if config['num_clients'] == num_clients and \
-            config['non_iid'] == niid and \
-            config['balance'] == balance and \
-            config['partition'] == partition and \
-            config['alpha'] == alpha and \
-            config['batch_size'] == batch_size:
+        if (
+            config['num_clients'] == num_clients
+            and config['non_iid'] == niid
+            and config['balance'] == balance
+            and config['partition'] == partition
+            and config['alpha'] == alpha
+            and config['batch_size'] == batch_size
+            and config.get('seed') == seed
+            and all(os.path.isfile(os.path.join(path, f'{i}.npz'))
+                    for path in (train_path, test_path) for i in range(num_clients))
+        ):
             print("\nDataset already generated.\n")
             return True
 
@@ -35,7 +40,7 @@ def check(config_path, train_path, test_path, num_clients, niid=False,
 
     return False
 
-def separate_data(data, num_clients, num_classes, niid=False, balance=False, partition=None, class_per_client=None):
+def separate_data(data, num_clients, num_classes, niid=False, balance=False, partition=None, class_per_client=None, alpha=alpha):
     X = [[] for _ in range(num_clients)]
     y = [[] for _ in range(num_clients)]
     statistic = [[] for _ in range(num_clients)]
@@ -231,7 +236,7 @@ def split_data(X, y):
     return train_data, test_data
 
 def save_file(config_path, train_path, test_path, train_data, test_data, num_clients, 
-                num_classes, statistic, niid=False, balance=True, partition=None):
+                num_classes, statistic, niid=False, balance=True, partition=None, alpha=alpha, seed=None):
     config = {
         'num_clients': num_clients, 
         'num_classes': num_classes, 
@@ -242,6 +247,9 @@ def save_file(config_path, train_path, test_path, train_data, test_data, num_cli
         'alpha': alpha, 
         'batch_size': batch_size, 
     }
+
+    if seed is not None:
+        config["seed"] = seed
 
     # gc.collect()
     print("Saving to disk.\n")

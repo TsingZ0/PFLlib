@@ -1,3 +1,8 @@
 /results
 /system/models
 *__pycache__*
+
+/dataset/Cifar10/rawdata/
+/dataset/Cifar10_iid/
+/dataset/Cifar10_dir05/
+/dataset/Cifar10_dir01/
