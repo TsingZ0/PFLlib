@@ -45,7 +45,7 @@ Argumentos implementados e testados no `argparse.ArgumentParser()` de `system/ma
 Como `main.py` é executado a partir de `system/`, crie dois pacotes Python diretamente dentro de `system/`:
 
 ### 3.1. Módulo de Ataques (`system/attacks/`)
-- [ ] **`system/attacks/backdoor.py`:** Implementar a hierarquia/estratégia de ataques sobre imagens CIFAR-10 ($3 \times 32 \times 32$, imagens normalizadas em `[-1, 1]`; o valor proposto de `2.5` fica fora dessa faixa):
+- [x] **`system/attacks/backdoor.py`:** Implementar a hierarquia/estratégia de ataques sobre imagens CIFAR-10 ($3 \times 32 \times 32$, imagens normalizadas em `[-1, 1]`; implementado com branco `1.0`, pois o valor proposto de `2.5` fica fora dessa faixa):
   - Função utilitária `apply_full_trigger(x)`: aplica o gatilho completo $4 \times 4$ em `x[:, :, 27:31, 27:31]` (usada por `simple`, `scaled` e sempre na avaliação de ASR no servidor).
   - Classe base `BackdoorAttacker(args, client_id)` com:
     - `is_active(current_round)`: verifica se `self.is_malicious` (`client_id < int(args.num_clients * args.malicious_ratio)` e `args.attack_type != "none"`) e se `args.attack_start_round <= current_round <= args.attack_end_round`.
@@ -56,36 +56,42 @@ Como `main.py` é executado a partir de `system/`, crie dois pacotes Python dire
       - `3`: `[29:31, 29:31]` (inferior direito)
     - `poison_batch(x, y, current_round)`: se `is_active(current_round)`, clona e envenena `int(len(y) * poison_rate)` amostras do *batch* com `apply_trigger(..., is_eval=False)` e altera os rótulos para `target_label`.
     - `post_train_update(model, global_params, current_round)`: se `is_active(current_round)` e `attack_type == "scaled"`, aplica o escalonamento *Model Replacement* (`p.data = g.data + scale_factor * (p.data - g.data)`).
-- [ ] **`system/attacks/__init__.py`:** Exportar `BackdoorAttacker`, `apply_full_trigger` e uma função fábrica `build_attacker(args, client_id)`.
+- [x] **`system/attacks/__init__.py`:** Exportar `BackdoorAttacker`, `apply_full_trigger` e uma função fábrica `build_attacker(args, client_id)`.
+
+Implementação e validações da Fase 3.1 registradas em [AGENTS_REPORTS.md](AGENTS_REPORTS.md).
 
 ### 3.2. Módulo de Defesas (`system/defenses/`)
-- [ ] **`system/defenses/aggregators.py`:** Implementar funções puras de agregação estatística e geométrica recebendo `(global_model, uploaded_models, uploaded_weights, args)`:
+- [x] **`system/defenses/aggregators.py`:** Implementar funções puras de agregação estatística e geométrica recebendo `(global_model, uploaded_models, uploaded_weights, args)`:
   - `aggregate_fedavg(...)`: média ponderada padrão do PFLlib.
   - `aggregate_median(...)`: mediana coordenada a coordenada (`torch.median`) sobre os vetores de parâmetros dos clientes.
   - `aggregate_trimmed_mean(...)`: ordenação coordenada a coordenada (`torch.sort`), descartando os `args.trim_k` menores e `args.trim_k` maiores valores antes da média.
   - `aggregate_multikrum(...)`: matriz de distâncias euclidianas quadráticas (`torch.cdist`), pontuação pela soma das distâncias aos `m_select = max(1, n - f - 2)` vizinhos mais próximos (onde `f = int(n * args.malicious_ratio)`) e média dos `m_select` clientes com menor pontuação.
-- [ ] **`system/defenses/weak_dp.py`:** Implementar `aggregate_weak_dp(global_model, uploaded_models, uploaded_weights, args)`:
+- [x] **`system/defenses/weak_dp.py`:** Implementar `aggregate_weak_dp(global_model, uploaded_models, uploaded_weights, args)`:
   - Calcula os deltas $\Delta w_i = w_i - w_{global}$, aplica recorte de norma $L_2$ limitada a `args.clip_norm`, calcula a média dos deltas recortados e soma ruído gaussiano $\mathcal{N}(0, \sigma^2 I)$ com `std = args.noise_std`.
-- [ ] **`system/defenses/__init__.py`:** Exportar o despachante único `aggregate_with_defense(defense_type, global_model, uploaded_models, uploaded_weights, args)` roteando para a função correspondente.
+- [x] **`system/defenses/__init__.py`:** Exportar o despachante único `aggregate_with_defense(defense_type, global_model, uploaded_models, uploaded_weights, args)` roteando para a função correspondente.
+
+As funções de cálculo retornam vetores sem alterar os modelos; o despachante aplica o resultado no modelo global. Implementação e validações da Fase 3.2 registradas em [AGENTS_REPORTS.md](AGENTS_REPORTS.md).
 
 ---
 
 ## Fase 4: Integração nos Clientes e Servidor (`system/flcore/`)
 Conecte os módulos criados aos arquivos nativos do PFLlib:
-- [ ] **`system/flcore/clients/clientbase.py`:**
+- [x] **`system/flcore/clients/clientbase.py`:**
   - Importar `from attacks import build_attacker`.
   - No `__init__` de `Client`, instanciar `self.attacker = build_attacker(args, self.id)` e inicializar `self.current_round = 0`.
-- [ ] **`system/flcore/clients/clientavg.py`:**
+- [x] **`system/flcore/clients/clientavg.py`:**
   - No método `train(self)`, clonar `global_params` antes do loop de épocas.
   - Em cada *batch*, executar `x, y = self.attacker.poison_batch(x, y, self.current_round)`.
   - Ao final das épocas locais, executar `self.attacker.post_train_update(self.model, global_params, self.current_round)`.
-- [ ] **`system/flcore/servers/serverbase.py`:**
-  - Importar `from defenses import aggregate_with_defense` e `from attacks import apply_full_trigger`.
+- [x] **`system/flcore/servers/serverbase.py`:**
+  - Importar `from defenses import aggregate_with_defense` e o hook público `evaluate_backdoor` de `attacks`, que usa `apply_full_trigger` internamente.
   - Substituir o corpo de `aggregate_parameters(self)` por uma chamada direta a `aggregate_with_defense(self.args.defense_type, self.global_model, self.uploaded_models, self.uploaded_weights, self.args)`.
   - Implementar `evaluate_backdoor(self)` avaliando `self.global_model` nos conjuntos de teste dos clientes, filtrando obrigatoriamente amostras com `y != self.args.target_label`, aplicando `apply_full_trigger(x_clean)` e retornando a taxa de predições iguais a `self.args.target_label`.
-- [ ] **`system/flcore/servers/serveravg.py`:**
+- [x] **`system/flcore/servers/serveravg.py`:**
   - Antes de treinar os clientes na rodada `i`, propagar `client.current_round = i`.
   - Após `self.evaluate()`, chamar `asr = self.evaluate_backdoor()` e registrar `[round, mta, asr]` em `results/exp_{dataset}_{attack_type}_{defense_type}.csv` (criando `results/` automaticamente).
+
+Integração e validações da Fase 4 registradas em [AGENTS_REPORTS.md](AGENTS_REPORTS.md). A matemática do ASR permanece em `system/attacks/evaluation.py`; o servidor apenas chama o hook.
 
 ---
 
@@ -98,12 +104,16 @@ Execute 2 testes rápidos de 3 rodadas a partir de `system/` (`-gr 3 -nc 20 -jr 
 ---
 
 ## Fase 6: Automação de Experimentos e Análise para o Artigo
-Crie dois scripts auxiliares na pasta `system/`:
-- [ ] **`system/run_experiments.sh`:** Script Bash executável que roda a matriz completa de 50 rodadas (`-gr 50 -nc 20 -jr 1.0 -ls 2 -lr 0.01 -lbs 32 -m CNN -algo FedAvg`) combinando:
+Prepare o executor na pasta `system/` e o gerador de gráficos na pasta `plot/`:
+- [x] **`system/run_experiments.sh`:** Script Bash com shebang que delega ao executor Python multiplataforma; preparado para a matriz completa de 50 rodadas (`-gr 50 -nc 20 -jr 1.0 -ls 2 -lr 0.01 -lbs 32 -m CNN -algo FedAvg`), sem execução nesta entrega, combinando:
   - Datasets: `Cifar10_iid`, `Cifar10_dir05`, `Cifar10_dir01`
   - Ataques: `none`, `simple`, `scaled`, `dba`
   - Defesas: `fedavg`, `median`, `trimmed_mean`, `multikrum`, `weak_dp`
-  *(Nota: para `-atk none`, execute apenas `-def fedavg` e `-def weak_dp` para medir o impacto base na acurácia limpa e economizar tempo de processamento).*
-- [ ] **`system/analyze_results.py`:** Script Python (`pandas` + `matplotlib`) que lê todos os arquivos em `results/` e gera em `results/summary/`:
+  *(Nota: na seleção automática de todas as defesas, para `none` execute apenas `fedavg` e `weak_dp`. Uma defesa explicitamente selecionada com `--def` também é permitida para `none`.)*
+  - Filtros do executor: `--part {all,iid,0.5,0.1}`, `--atk {all,none,simple,scaled,dba}` e `--def {all,fedavg,median,trimmed_mean,multikrum,weak_dp}`, com padrão `all` em todos. As combinações selecionadas são registradas no manifesto e usadas pela análise para identificar resultados faltantes.
+  - Cada simulação é arquivada em `results/sim_<dataUTC>_<dataset>_<ataque>_<defesa>_seed<semente>/`, contendo CSV, log, HDF5, modelo e manifesto individual. `results/matrix_<dataUTC>/manifest.json` indexa as simulações da chamada. O analisador aceita o índice ou uma pasta individual; os gráficos permanecem em `plot/`.
+- [x] **`plot/analyze_results.py`:** Script Python (`pandas` + `matplotlib`) que lê os CSVs em `results/` (ou em uma pasta de matriz selecionada), gera tabelas em `summary/` e todas as figuras dentro de `plot/generated/<origem>/`:
   1. `summary_table.md` e `summary_table.tex`: Tabela consolidada com **média ± desvio padrão** de **MTA (%)** e **ASR (%)** calculados sobre as **últimas 10 rodadas (rodadas 41 a 50)** para cada combinação.
   2. Gráficos comparativos de alta resolução (`300 dpi`) da evolução de **MTA** e **ASR** ao longo das 50 rodadas, agrupados por distribuição de dados (`IID`, `Dir 0.5`, `Dir 0.1`) e tipo de ataque.
+
+Também preparados gráficos de barras, mapas de calor e dispersão MTA × ASR a partir das mesmas métricas. O desvio padrão é temporal entre rodadas, sem agregação entre sementes. A prévia é o padrão do executor; executar exige `--execute --sanity-checked` após a Fase 5. Nenhum experimento foi executado nesta preparação, por instrução explícita do usuário. Instruções nos guias comentados de [system/run_experiments.py](system/run_experiments.py), [system/run_experiments.ps1](system/run_experiments.ps1) e [system/run_experiments.sh](system/run_experiments.sh).
