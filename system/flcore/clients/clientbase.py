@@ -7,6 +7,7 @@ from torch.utils.data import DataLoader
 from sklearn.preprocessing import label_binarize
 from sklearn import metrics
 from utils.data_utils import read_client_data
+from attacks import build_attacker
 
 
 class Client(object):
@@ -20,6 +21,8 @@ class Client(object):
         self.dataset = args.dataset
         self.device = args.device
         self.id = id  # integer
+        self.attacker = build_attacker(args, self.id)
+        self.current_round = 0
         self.save_folder_name = args.save_folder_name
 
         self.num_classes = args.num_classes

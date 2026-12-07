@@ -7,6 +7,8 @@ import time
 import random
 from utils.data_utils import read_client_data
 from utils.dlg import DLG
+from attacks import evaluate_backdoor as evaluate_backdoor_model
+from defenses import aggregate_with_defense
 
 
 class Server(object):
@@ -136,14 +138,15 @@ class Server(object):
             self.uploaded_weights[i] = w / tot_samples
 
     def aggregate_parameters(self):
-        assert (len(self.uploaded_models) > 0)
+        aggregate_with_defense(
+            self.args.defense_type, self.global_model,
+            self.uploaded_models, self.uploaded_weights, self.args
+        )
 
-        self.global_model = copy.deepcopy(self.uploaded_models[0])
-        for param in self.global_model.parameters():
-            param.data.zero_()
-            
-        for w, client_model in zip(self.uploaded_weights, self.uploaded_models):
-            self.add_parameters(w, client_model)
+    def evaluate_backdoor(self):
+        return evaluate_backdoor_model(
+            self.global_model, self.clients, self.args.target_label, self.device
+        )
 
     def add_parameters(self, w, client_model):
         for server_param, client_param in zip(self.global_model.parameters(), client_model.parameters()):

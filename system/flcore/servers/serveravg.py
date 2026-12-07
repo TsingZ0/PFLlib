@@ -2,6 +2,7 @@ import time
 from flcore.clients.clientavg import clientAVG
 from flcore.servers.serverbase import Server
 from threading import Thread
+from utils.benchmark_utils import initialize_experiment_csv, record_experiment_metrics
 
 
 class FedAvg(Server):
@@ -17,6 +18,7 @@ class FedAvg(Server):
 
         # self.load_model()
         self.Budget = []
+        self.experiment_csv = initialize_experiment_csv(args)
 
 
     def train(self):
@@ -29,8 +31,12 @@ class FedAvg(Server):
                 print(f"\n-------------Round number: {i}-------------")
                 print("\nEvaluate global model")
                 self.evaluate()
+                if self.experiment_csv is not None:
+                    asr = self.evaluate_backdoor()
+                    record_experiment_metrics(self.experiment_csv, i, self.rs_test_acc[-1], asr)
 
             for client in self.selected_clients:
+                client.current_round = i
                 client.train()
 
             # threads = [Thread(target=client.train)
