@@ -3,6 +3,8 @@
 ## Objetivo
 Instrumentar o repositório **PFLlib** de forma modular para executar um estudo experimental reprodutível sobre ataques de *backdoor* e mecanismos de defesa em Aprendizado Federado (FL) utilizando **CIFAR-10**, **20 clientes**, **50 rodadas globais** (com janela temporal de ataque configurável) e diferentes graus de heterogeneidade estatística (**IID**, **Dirichlet $\alpha = 0.5$** e **Dirichlet $\alpha = 0.1$**).
 
+**Configuração atual do executor:** as alterações locais do usuário para **20 rodadas e 10 clientes** foram preservadas. As partições continuam com 20 clientes; o protocolo de referência acima não foi executado pelo agente. Na análise, o total é lido do HDF5 ou manifesto/comando, com sobrescrita por `--rounds`; `--last-n` personaliza a janela final. Não há total fixo de rodadas no analisador.
+
 ## Regras Operacionais para o Agente
 1. **Isolamento Modular:** Toda a lógica matemática de envenenamento e agregação robusta deve residir exclusivamente nos pacotes `system/attacks/` e `system/defenses/`. Os arquivos nativos do PFLlib (`clientbase.py`, `clientavg.py`, `serverbase.py`, `serveravg.py`) devem conter apenas importações e chamadas de *hooks*.
 2. **Inspeção Prévia:** Antes de editar qualquer arquivo existente, leia-o integralmente para preservar a compatibilidade com a execução padrão (`-atk none -def fedavg`).
@@ -89,7 +91,7 @@ Conecte os módulos criados aos arquivos nativos do PFLlib:
   - Implementar `evaluate_backdoor(self)` avaliando `self.global_model` nos conjuntos de teste dos clientes, filtrando obrigatoriamente amostras com `y != self.args.target_label`, aplicando `apply_full_trigger(x_clean)` e retornando a taxa de predições iguais a `self.args.target_label`.
 - [x] **`system/flcore/servers/serveravg.py`:**
   - Antes de treinar os clientes na rodada `i`, propagar `client.current_round = i`.
-  - Após `self.evaluate()`, chamar `asr = self.evaluate_backdoor()` e registrar `[round, mta, asr]` em `results/exp_{dataset}_{attack_type}_{defense_type}.csv` (criando `results/` automaticamente).
+  - Após `self.evaluate()`, chamar `asr = self.evaluate_backdoor()` e registrar `[round, mta, asr]` em `results/sim_<identificação>/exp_{dataset}_{attack_type}_{defense_type}.csv`, gravando diretamente na pasta individual criada automaticamente.
 
 Integração e validações da Fase 4 registradas em [AGENTS_REPORTS.md](AGENTS_REPORTS.md). A matemática do ASR permanece em `system/attacks/evaluation.py`; o servidor apenas chama o hook.
 
@@ -105,15 +107,15 @@ Execute 2 testes rápidos de 3 rodadas a partir de `system/` (`-gr 3 -nc 20 -jr 
 
 ## Fase 6: Automação de Experimentos e Análise para o Artigo
 Prepare o executor na pasta `system/` e o gerador de gráficos na pasta `plot/`:
-- [x] **`system/run_experiments.sh`:** Script Bash com shebang que delega ao executor Python multiplataforma; preparado para a matriz completa de 50 rodadas (`-gr 50 -nc 20 -jr 1.0 -ls 2 -lr 0.01 -lbs 32 -m CNN -algo FedAvg`), sem execução nesta entrega, combinando:
+- [x] **`system/run_experiments.sh`:** Script Bash com shebang que delega ao executor Python multiplataforma; configuração atual preservada em `-gr 20 -nc 10 -jr 1.0 -ls 2 -lr 0.01 -lbs 32 -m CNN -algo FedAvg`, sem execução pelo agente, combinando:
   - Datasets: `Cifar10_iid`, `Cifar10_dir05`, `Cifar10_dir01`
   - Ataques: `none`, `simple`, `scaled`, `dba`
   - Defesas: `fedavg`, `median`, `trimmed_mean`, `multikrum`, `weak_dp`
   *(Nota: na seleção automática de todas as defesas, para `none` execute apenas `fedavg` e `weak_dp`. Uma defesa explicitamente selecionada com `--def` também é permitida para `none`.)*
   - Filtros do executor: `--part {all,iid,0.5,0.1}`, `--atk {all,none,simple,scaled,dba}` e `--def {all,fedavg,median,trimmed_mean,multikrum,weak_dp}`, com padrão `all` em todos. As combinações selecionadas são registradas no manifesto e usadas pela análise para identificar resultados faltantes.
-  - Cada simulação é arquivada em `results/sim_<dataUTC>_<dataset>_<ataque>_<defesa>_seed<semente>/`, contendo CSV, log, HDF5, modelo e manifesto individual. `results/matrix_<dataUTC>/manifest.json` indexa as simulações da chamada. O analisador aceita o índice ou uma pasta individual; os gráficos permanecem em `plot/`.
+  - Cada simulação grava diretamente em `results/sim_<dataUTC>_<dataset>_<ataque>_<defesa>_seed<semente>/`, contendo CSV, log, HDF5, modelo, auxiliares em `items/` e manifesto individual. `results/matrix_<dataUTC>/manifest.json` indexa as simulações da chamada. `main.py` também cria uma pasta individual quando chamado sem `--output-dir`. Nenhum desses arquivos novos fica solto na raiz de `results/`; resultados anteriores não são movidos. O analisador aceita o índice ou uma pasta individual; os gráficos permanecem em `plot/`.
 - [x] **`plot/analyze_results.py`:** Script Python (`pandas` + `matplotlib`) que lê os CSVs em `results/` (ou em uma pasta de matriz selecionada), gera tabelas em `summary/` e todas as figuras dentro de `plot/generated/<origem>/`:
-  1. `summary_table.md` e `summary_table.tex`: Tabela consolidada com **média ± desvio padrão** de **MTA (%)** e **ASR (%)** calculados sobre as **últimas 10 rodadas (rodadas 41 a 50)** para cada combinação.
-  2. Gráficos comparativos de alta resolução (`300 dpi`) da evolução de **MTA** e **ASR** ao longo das 50 rodadas, agrupados por distribuição de dados (`IID`, `Dir 0.5`, `Dir 0.1`) e tipo de ataque.
+  1. `summary_table.md`, `summary_table.tex` e `summary_table.csv`: Tabela consolidada com **média ± desvio padrão** de **MTA (%)** e **ASR (%)** na janela final personalizada por `--last-n` (padrão 10; mínimo 2; limitada às rodadas de treino disponíveis). Exige todas as avaliações de 0 até a rodada planejada, sem completar dados ausentes. O total vem de `--rounds`, do atributo `global_rounds` do HDF5 ou do manifesto/comando. HDF5s legados sem orçamento usam o histórico cruzado com os IDs do CSV; sem informações suficientes, exige `--rounds`. Se o legado foi salvo após parada antecipada sem orçamento registrado, informe o orçamento original com `--rounds`. Novos HDF5s registram total de rodadas e intervalo de avaliação.
+  2. Curvas de alta resolução (`300 dpi`), com **um arquivo MTA e outro ASR por dataset/ataque/defesa**, exportados em PNG/PDF. Barras e mapas de calor também separam as métricas. Rótulos, títulos, eixos, limites, cores e fontes ficam no bloco **PERSONALIZAÇÃO DOS GRÁFICOS** do início de `analyze_results.py`.
 
-Também preparados gráficos de barras, mapas de calor e dispersão MTA × ASR a partir das mesmas métricas. O desvio padrão é temporal entre rodadas, sem agregação entre sementes. A prévia é o padrão do executor; executar exige `--execute --sanity-checked` após a Fase 5. Nenhum experimento foi executado nesta preparação, por instrução explícita do usuário. Instruções nos guias comentados de [system/run_experiments.py](system/run_experiments.py), [system/run_experiments.ps1](system/run_experiments.ps1) e [system/run_experiments.sh](system/run_experiments.sh).
+Também preparados gráficos de barras, mapas de calor e dispersão MTA × ASR a partir das mesmas métricas. O desvio padrão é temporal entre rodadas, sem agregação entre sementes. Por correção explícita do usuário, o executor inicia os treinos por padrão; `--dry-run` solicita apenas a prévia, `--execute` é opcional e `--sanity-checked` apenas registra a declaração do operador. A proibição de executar experimentos nesta preparação se aplica ao agente. A Fase 5 permanece parte do protocolo de validação. Instruções nos guias comentados de [system/run_experiments.py](system/run_experiments.py), [system/run_experiments.ps1](system/run_experiments.ps1) e [system/run_experiments.sh](system/run_experiments.sh).

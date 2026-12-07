@@ -333,3 +333,67 @@ Validação anterior aos commits: 19 testes da Fase 6 aprovados com dados
 sintéticos e processos simulados, compilação Python e revisão dos diffs.
 Nenhum experimento real ou push executado. O executor Bash recebeu permissão
 de execução e regra de final de linha LF para portabilidade no checkout.
+
+## 2026-12-06 — Correção do modo padrão do executor
+
+Por esclarecimento do usuário, a restrição de não executar treinos se aplica
+ao agente durante a preparação. O script agora executa os treinos por padrão;
+somente `--dry-run` solicita a prévia. `--execute` permanece opcional por
+compatibilidade. `--sanity-checked` não bloqueia a execução: registra a
+declaração do operador, sem marcar a sanidade como concluída quando ausente.
+
+Exemplo em `system/`: `python run_experiments.py --part 0.5 --atk dba` inicia
+as cinco combinações. Com `--dry-run`, apenas lista os comandos.
+Preservadas as alterações locais do usuário para 20 rodadas e 10 clientes;
+a adaptação das partições e da análise estatística não faz parte desta correção.
+Atualizados os guias comentados nos três executores. Validação sem treino,
+com despacho e processos simulados nos testes locais; nenhum commit novo.
+
+## 2026-12-07 — Imagens separadas e gravação direta por simulação
+
+**Concluído, sem experimentos.** Cada combinação de dataset, ataque e defesa
+agora tem duas curvas independentes: `curves_<combinação>_mta` e
+`curves_<combinação>_asr`, em PNG/PDF. Barras e mapas de calor também exportam
+MTA e ASR separadamente. As figuras continuam em `plot/generated/<origem>/`;
+a dispersão MTA × ASR permanece como um gráfico que relaciona as duas métricas.
+
+O início de `plot/analyze_results.py` tem um bloco de **PERSONALIZAÇÃO**:
+nomes das métricas/ataques/defesas, rótulos dos eixos X/Y, títulos, limites,
+fontes, cores, tamanho e formatos. Rótulos dos eixos usam negrito por padrão.
+O total de rodadas é lido do atributo `global_rounds` do HDF5 ou do manifesto/
+comando registrado. HDF5 legado sem orçamento cruza seu histórico com os IDs
+do CSV. `--rounds` permite sobrescrever o total; sem informações suficientes,
+o analisador pede esse argumento em vez de assumir um valor fixo. `--last-n`
+personaliza a janela final (padrão 10; mínimo 2), limitada às rodadas de treino
+disponíveis, sem incluir a avaliação inicial 0. Exemplo: 20 rodadas com
+`--last-n 5` resume 16–20. Se um HDF5 legado foi salvo após parada antecipada
+sem orçamento registrado, informe o orçamento original em `--rounds`.
+Novos HDF5s registram `global_rounds` e `eval_gap` explicitamente.
+
+CSV, HDF5, modelo e auxiliares passam a ser gravados **diretamente na pasta
+individual**, sem cópias intermediárias nem arquivos novos soltos em `results/`.
+O executor fornece essa pasta via `main.py --output-dir`; executar `main.py`
+diretamente também cria uma pasta única automaticamente. O log e os manifestos
+continuam nas respectivas pastas. A leitura final do HDF5 usa o mesmo destino.
+Resultados existentes não foram movidos ou alterados. Guias comentados e plano
+atualizados; preservados os parâmetros de 20 rodadas e 10 clientes do usuário.
+
+Validação: **27 testes locais aprovados**, apenas com CSVs/HDF5s sintéticos, processos
+simulados e chamadas aos serializadores, sem construir clientes ou treinar.
+Verificados arquivos separados por métrica/simulação, rótulos personalizáveis,
+gravação nativa de CSV/HDF5/modelo/auxiliares na mesma pasta, preservação de
+arquivos antigos e repetição sem sobrescrita. Testados totais variados (7, 20,
+37 e 50 rodadas), janela customizada e leitura de HDF5 atual/legado sem promover
+um CSV truncado a completo. Inspeção somente de leitura confirmou os históricos
+de 21 avaliações em três HDF5s existentes. Compilação Python, ajuda da análise,
+prévia filtrada e revisão de whitespace aprovadas. Nenhum commit realizado.
+
+## 2026-12-07 — Versionamento dos ajustes de saída e análise
+
+Por autorização do usuário, os ajustes foram organizados em commits locais
+de executor/gravação, análise/gráficos e documentação. Mantidos fora do
+versionamento os três arquivos de teste locais, conforme orientação anterior,
+assim como datasets, resultados e figuras geradas. Revisados os diffs e a
+seleção de arquivos antes de cada commit, sem credenciais identificadas.
+As validações são as 27 verificações sintéticas registradas acima; nenhum
+experimento ou push foi executado nesta etapa.
