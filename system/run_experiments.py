@@ -1,4 +1,4 @@
-"""Planeja a matriz da Fase 6; só inicia treino com --execute --sanity-checked."""
+"""Executa as simulações selecionadas; --dry-run apenas lista os comandos."""
 
 # GUIA DE EXECUÇÃO
 # ===============
@@ -8,10 +8,10 @@
 # No Linux/Bash, use ../.venv/bin/python ou seu Python com as dependências.
 # As interfaces run_experiments.ps1 e run_experiments.sh aceitam as mesmas opções.
 #
-# 1. CONFERIR SEM TREINAR (padrão)
+# 1. CONFERIR SEM TREINAR (opção explícita)
 #   & ..\.venv\Scripts\python.exe run_experiments.py --dry-run
-# Mesmo sem argumentos, o script apenas lista os comandos: não inicia main.py,
-# não cria pastas de resultados e não executa treino. A matriz padrão contém
+# Com --dry-run, não inicia main.py, não cria pastas nem executa treino.
+# Sem --dry-run, executa os treinos selecionados. A matriz completa contém
 # 51 combinações sequenciais: 3 partições x (3 ataques x 5 defesas + 2 baselines).
 #
 # 2. ESCOLHER AS COMBINAÇÕES
@@ -26,10 +26,11 @@
 # respeitada também para none (ex.: --atk none --def median).
 #
 # 3. INICIAR TREINOS SOMENTE APÓS CONCLUIR A FASE 5
-# --execute inicia a execução real; --sanity-checked declara que você concluiu
-# os dois testes de sanidade de 3 rodadas e o critério de ASR do AGENTS_PLAN.md.
-# Essa declaração não verifica automaticamente os resultados da Fase 5.
-#   & ..\.venv\Scripts\python.exe run_experiments.py --part 0.5 --atk scaled --def median --execute --sanity-checked --device cpu
+# Retire --dry-run para iniciar a execução real. --execute é aceito por
+# compatibilidade, mas não é necessário. --sanity-checked é opcional: apenas
+# registra sua declaração de conclusão da Fase 5, sem bloquear a execução
+# e sem verificar automaticamente seus resultados.
+#   & ..\.venv\Scripts\python.exe run_experiments.py --part 0.5 --atk scaled --def median --device cpu
 # Para executar a matriz completa, remova --part, --atk e --def do exemplo.
 # --device: cpu (padrão) ou cuda. CUDA indisponível interrompe o executor antes
 # do treino, sem fallback silencioso. DirectML não está implementado.
@@ -39,25 +40,26 @@
 # Mantenha janela e hiperparâmetros iguais ao comparar ataques/defesas.
 #
 # 4. PROTOCOLO FIXO
-# 50 rodadas nominais; 20 clientes; participação 1.0; 2 épocas locais; taxa de
+# 20 rodadas nominais; 10 clientes; participação 1.0; 2 épocas locais; taxa de
 # aprendizado 0.01; lote 32; CNN/FedAvg; avaliação a cada rodada; uma execução.
 # Proporção maliciosa 0.4; envenenamento 0.5; alvo 0; escala 5.0; trim_k=2;
 # clip_norm=2.0; noise_std=0.01. Para alterar esses valores fixos, veja build_command.
-# O laço nativo avalia antes do treino, de 0 a 50 inclusive: a linha r representa
+# O laço nativo avalia antes do treino, de 0 a 20 inclusive: a linha r representa
 # o modelo após r agregações. A atualização após a última avaliação não está no CSV.
 #
 # 5. RESULTADOS E CONTROLE
 # Cada combinação cria results/sim_<dataUTC>_<dataset>_<ataque>_<defesa>_seed<N>/
-# com manifest.json, train.log, exp_<combinação>.csv, metrics.h5 e FedAvg_server.pt.
+# com manifest.json, train.log, exp_<combinação>.csv,
+# <dataset>_FedAvg_matrix_0.h5 e FedAvg_server.pt; auxiliares ficam em items/.
 # O manifesto guarda comando/configuração, estado, código de saída, duração e
 # artefatos. results/matrix_<dataUTC>/manifest.json indexa todas as simulações.
 # A data inclui microssegundos. Repetir uma combinação cria novas pastas.
 # A saída do treino fica em train.log; o terminal informa progresso e caminhos.
 # O executor para na primeira falha; preserva log, metadados e CSV parcial produzido.
-# Não há retomada automática. CSV/HDF5/modelo são copiados dos caminhos nativos ao
-# terminar cada simulação; previous/ preserva arquivos nativos anteriores.
-# Não execute matrizes ou outros treinos simultâneos neste checkout, pois esses
-# caminhos nativos são compartilhados durante o treino.
+# Não há retomada automática. O treino escreve diretamente nessa pasta desde
+# o início: nenhum arquivo de simulação é criado na raiz de results/.
+# main.py sem --output-dir também cria uma pasta sim_... automaticamente.
+# Arquivos de execuções antigas não são movidos, apagados nem sobrescritos.
 #
 # 6. ANALISAR SEM TREINAR
 # Substitua matrix_EXEMPLO pelo nome real informado pelo executor:
@@ -68,14 +70,26 @@
 # --output-dir personaliza essas tabelas/relatório, não o destino das figuras.
 # Todos os gráficos ficam em plot/generated/<nome-da-pasta-de-origem>/, em PNG
 # 300 dpi e PDF. Reanalisar a mesma origem atualiza figuras de mesmo nome.
+# Curvas: um arquivo MTA e outro ASR para cada dataset/ataque/defesa.
+# Barras e mapas de calor também separam MTA/ASR; tradeoff relaciona as métricas.
+# Textos, eixos, limites e fontes: bloco PERSONALIZAÇÃO em analyze_results.py.
 # --plots aceita curves, bars, heatmaps e tradeoff, separados por espaços:
 #   & ..\.venv\Scripts\python.exe ..\plot\analyze_results.py --input-dir ..\results\matrix_EXEMPLO --plots curves heatmaps
 # curves: evolução de MTA/ASR por rodada; bars: médias finais e desvio temporal;
 # heatmaps: ataque x defesa; tradeoff: ASR no eixo X e MTA no Y (preferível alto
 # e à esquerda). Com manifesto, a faixa do ataque considera seu efeito em r+1.
-# Só execuções completas e válidas (0 a 50) entram nas tabelas de 41 a 50.
+# O total de rodadas vem do atributo global_rounds do HDF5 ou do manifesto/
+# comando registrado. HDF5 legado sem orçamento usa o histórico cruzado com os
+# IDs do CSV. --rounds permite sobrescrever o total, sem padrão fixo de rodadas.
+# Só execuções completas e válidas entram nas tabelas. --last-n personaliza a
+# janela final (padrão 10): com 20 rodadas e --last-n 5, resume 16–20.
+# Exemplo de personalização (não executa treino):
+#   python ../plot/analyze_results.py --input-dir ../results/matrix_EXEMPLO --rounds 20 --last-n 5
+# Sem HDF5/metadados suficientes, informe --rounds explicitamente.
+# Em HDF5 legado salvo após parada antecipada e sem orçamento registrado,
+# --rounds deve informar o orçamento original para manter a execução como parcial.
 # --include-partial-curves permite curvas parciais, sem incluí-las na tabela.
-# O desvio é amostral entre as dez rodadas finais, não entre sementes nem IC.
+# O desvio é amostral entre as rodadas da janela escolhida, não entre sementes nem IC.
 # MTA/ASR no CSV usam 0–1; figuras/tabelas usam %. Não há agregação automática
 # entre matrizes/sementes. Dados ausentes não viram zero. Tempo por rodada,
 # memória e acurácia por cliente/classe exigem instrumentação adicional; o
@@ -88,7 +102,6 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shlex
-import shutil
 import subprocess
 import sys
 
@@ -115,10 +128,10 @@ def selected_matrix(args):
     return experiment_matrix(getattr(args, "part", "all"), getattr(args, "attack", "all"), getattr(args, "defense", "all"))
 
 
-def build_command(dataset, attack, defense, args, goal="matrix"):
-    return [
+def build_command(dataset, attack, defense, args, goal="matrix", output_dir=None):
+    command = [
         sys.executable, "-u", "main.py", "-data", dataset, "-atk", attack,
-        "-def", defense, "-gr", "50", "-nc", "20", "-jr", "1.0",
+        "-def", defense, "-gr", "20", "-nc", "10", "-jr", "1.0",
         "-ls", "2", "-lr", "0.01", "-lbs", "32", "-m", "CNN",
         "-algo", "FedAvg", "-dev", args.device, "--seed", str(args.seed),
         "-eg", "1", "-t", "1", "-go", goal,
@@ -127,6 +140,9 @@ def build_command(dataset, attack, defense, args, goal="matrix"):
         "--attack_end_round", str(args.attack_end_round),
         "-trim", "2", "-clip", "2.0", "-sigma", "0.01",
     ]
+    if output_dir is not None:
+        command += ["--output-dir", str(output_dir)]
+    return command
 
 
 def preflight(args):
@@ -153,8 +169,9 @@ def execute_matrix(args):
     output = ROOT / "results" / f"matrix_{stamp}"
     output.mkdir(parents=True, exist_ok=False)
     manifest = {
-        "layout_version": 2, "created_utc": stamp, "seed": args.seed, "device": args.device,
-        "sanity_confirmed_by_operator": True,
+        "layout_version": 3, "created_utc": stamp, "seed": args.seed, "device": args.device,
+        "global_rounds": 20, "num_clients": 10,
+        "sanity_confirmed_by_operator": getattr(args, "sanity_checked", False),
         "filters": {"part": getattr(args, "part", "all"), "attack": getattr(args, "attack", "all"), "defense": getattr(args, "defense", "all")},
         "planned_experiments": [dict(dataset=d, attack=a, defense=f) for d, a, f in matrix],
         "attack_start_round": args.attack_start_round,
@@ -171,16 +188,7 @@ def execute_matrix(args):
         slug = f"{dataset}_{attack}_{defense}"
         simulation = ROOT / "results" / f"sim_{stamp}_{slug}_seed{args.seed}"
         simulation.mkdir(exist_ok=False)
-        goal = f"matrix_{stamp}_{attack}_{defense}"
-        command = build_command(dataset, attack, defense, args, goal)
-        live_csv = ROOT / "results" / f"exp_{slug}.csv"
-        previous_csv_state = (live_csv.stat().st_mtime_ns, live_csv.stat().st_size) if live_csv.is_file() else None
-        checkpoint = ROOT / "system" / "models" / dataset / "FedAvg_server.pt"
-        hdf5 = ROOT / "results" / f"{dataset}_FedAvg_{goal}_0.h5"
-        for source in (live_csv, checkpoint, hdf5):
-            if source.is_file():
-                (simulation / "previous").mkdir(exist_ok=True)
-                shutil.copy2(source, simulation / "previous" / source.name)
+        command = build_command(dataset, attack, defense, args, output_dir=simulation)
         entry = {"dataset": dataset, "attack": attack, "defense": defense,
                  "command": command, "status": "running", "directory": f"../{simulation.name}"}
         manifest["experiments"].append(entry)
@@ -209,17 +217,8 @@ def execute_matrix(args):
             code = 1
         entry.update(exit_code=code, seconds=(datetime.now(timezone.utc) - started).total_seconds(),
                      status="complete" if code == 0 else "failed")
-        # Não arquiva como novo um CSV antigo caso a CLI tenha falhado antes de abri-lo.
-        if live_csv.is_file():
-            current_csv_state = (live_csv.stat().st_mtime_ns, live_csv.stat().st_size)
-            if code == 0 or current_csv_state != previous_csv_state:
-                shutil.copy2(live_csv, simulation / live_csv.name)
-        if code == 0:
-            if hdf5.is_file():
-                shutil.copy2(hdf5, simulation / "metrics.h5")
-            if checkpoint.is_file():
-                shutil.copy2(checkpoint, simulation / checkpoint.name)
-        entry["artifacts"] = [path.name for path in sorted(simulation.iterdir()) if path.is_file() and path.name != "manifest.json"]
+        entry["artifacts"] = [path.relative_to(simulation).as_posix() for path in sorted(simulation.rglob("*"))
+                              if path.is_file() and path != simulation / "manifest.json"]
         save_manifest()
         save_simulation_manifest()
         if code:
@@ -232,9 +231,9 @@ def execute_matrix(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--execute", action="store_true", help="Executa somente as combinações selecionadas; ausente = apenas lista comandos.")
-    mode.add_argument("--dry-run", action="store_true", help="Lista comandos sem treino nem gravação (padrão).")
-    parser.add_argument("--sanity-checked", action="store_true", help="Declara que o operador concluiu a Fase 5; obrigatório para executar.")
+    mode.add_argument("--execute", action="store_true", help="Executa as combinações selecionadas (comportamento padrão; opção mantida por compatibilidade).")
+    mode.add_argument("--dry-run", action="store_true", help="Apenas lista os comandos, sem treino nem gravação.")
+    parser.add_argument("--sanity-checked", action="store_true", help="Declaração opcional de conclusão da Fase 5, registrada no manifesto.")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--part", choices=("all", *PARTITIONS), default="all", help="Partição: iid, 0.5 ou 0.1; padrão: all (todas).")
@@ -245,15 +244,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 0 <= args.attack_start_round <= args.attack_end_round <= 50:
         parser.error("A janela de ataque deve satisfazer 0 <= início <= fim <= 50.")
-    if not args.execute:
+    if args.dry_run:
         matrix = selected_matrix(args)
         noun = "combinação" if len(matrix) == 1 else "combinações"
         print(f"PRÉVIA: {len(matrix)} {noun}; nenhum treino será iniciado.")
         for combination in matrix:
             print(shlex.join(build_command(*combination, args)))
         return 0
-    if not args.sanity_checked:
-        parser.error("Conclua a Fase 5 e informe --sanity-checked antes de executar a matriz.")
     try:
         return execute_matrix(args)
     except (ValueError, OSError) as exc:

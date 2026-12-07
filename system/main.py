@@ -61,6 +61,7 @@ from flcore.trainmodel.transformer import *
 
 from utils.result_utils import average_data
 from utils.mem_utils import MemReporter
+from utils.experiment_paths import prepare_output_directory
 
 logger = logging.getLogger()
 logger.setLevel(logging.ERROR)
@@ -70,6 +71,7 @@ warnings.simplefilter("ignore")
 
 def run(args):
 
+    prepare_output_directory(args)
     time_list = []
     reporter = MemReporter()
     model_str = args.model
@@ -376,7 +378,8 @@ def run(args):
     
 
     # Global average
-    average_data(dataset=args.dataset, algorithm=args.algorithm, goal=args.goal, times=args.times)
+    average_data(dataset=args.dataset, algorithm=args.algorithm, goal=args.goal, times=args.times,
+                 results_dir=args.output_dir)
 
     print("All done!")
 
@@ -420,6 +423,8 @@ if __name__ == "__main__":
     parser.add_argument('-eg', "--eval_gap", type=int, default=1,
                         help="Rounds gap for evaluation")
     parser.add_argument('-sfn', "--save_folder_name", type=str, default='items')
+    parser.add_argument('--output-dir', type=str, default=None,
+                        help="Pasta individual dentro de results; se omitida, cria uma pasta única.")
     parser.add_argument('-ab', "--auto_break", type=bool, default=False)
     parser.add_argument('-dlg', "--dlg_eval", type=bool, default=False)
     parser.add_argument('-dlgg', "--dlg_gap", type=int, default=100)
